@@ -16,24 +16,29 @@ for f in kokoro-v1.0.onnx voices-v1.0.bin; do
   [ -s ".voices/$f" ] || curl -sfL -o ".voices/$f" "https://huggingface.co/fastrtc/kokoro-onnx/resolve/main/$f"
 done
 
-# 2. Audio (every chunk is checked by speech recognition; failures are regenerated)
+# 2. Pronunciation check: dictionary comparison (auto-fixes ordinary words) and a
+#    listening check of names and uncommon words. Never blocks publishing.
+python3 pipeline/pron_check.py "$SCRIPT" --fix --report "/tmp/$DATE.pron.txt" || echo "pronunciation check failed; continuing"
+
+# 3. Audio (every chunk is checked by speech recognition; failures are regenerated)
 mkdir -p episodes
 MP3="episodes/$DATE.mp3"
 python3 pipeline/make_audio.py "$SCRIPT" "$MP3" --voice "$VOICE" --speed "$SPEED"
 mv "episodes/$DATE.qa.txt" "/tmp/$DATE.qa.txt" 2>/dev/null || true
 
-# 3. Feed
+# 4. Feed
 python3 pipeline/update_feed.py --mp3 "$MP3" --title "$TITLE" --summary-file "$NOTES" --date "$DATE"
 python3 -c "import xml.dom.minidom; xml.dom.minidom.parse('feed.xml')" && echo "feed.xml is valid XML"
 
-# 4. Publish
+# 5. Publish
 git config user.email noreply@anthropic.com; git config user.name Claude
-git add -A episodes episodes.json feed.xml pipeline/lexicon.json pipeline/reviewed_words.txt
+touch pipeline/listen_passed.txt
+git add -A episodes episodes.json feed.xml pipeline/lexicon.json pipeline/reviewed_words.txt pipeline/listen_passed.txt
 git commit -q -m "Episode $DATE" || true
 git push -q origin HEAD:main
-echo "published $MP3 (QA report: /tmp/$DATE.qa.txt)"
+echo "published $MP3 (QA report: /tmp/$DATE.qa.txt, pronunciation report: /tmp/$DATE.pron.txt)"
 
-# 5. Keep the repo small: if history grows past ~400 MB, squash to one commit.
+# 6. Keep the repo small: if history grows past ~400 MB, squash to one commit.
 SIZE=$(du -sm .git | cut -f1)
 if [ "$SIZE" -gt 400 ]; then
   git checkout -q --orphan squash && git add -A && git commit -q -m "Squash history ($DATE)"

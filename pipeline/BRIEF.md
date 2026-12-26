@@ -92,19 +92,39 @@ headline, source, snippet and real URL (the target of the google.com/url redirec
 ## Pronunciation check (required, before running publish.sh)
 The voice guesses at names and jargon it doesn't know, and the listener can't
 flag errors while driving, so check pronunciation on paper before voicing:
-1. Run `python3 pipeline/pron_audit.py /home/claude/work/script.txt`. It lists only
+1. Run `python3 pipeline/pron_check.py /home/claude/work/script.txt --fix` (it takes a
+   few minutes; run it in the background if needed). It does two automatic checks:
+   - Dictionary check: compares every ordinary word with misaki, the dictionary the
+     voice was trained on, and adds audibly different ones (wrong stress, missing
+     compound stress as in "bitcoin", wrong stressed vowel) to `lexicon.json` itself.
+     Names it only reports: decide each one (the dictionary may mean a different
+     Canton), add a lexicon entry if needed, then add the name to
+     `pipeline/reviewed_words.txt` so it isn't reported again.
+   - Heteronyms (record, use, increase, survey...): read each listed sentence; where the
+     voice would pick the wrong reading, reword the sentence.
+   - Listening check: names and uncommon words are voiced with the real voice and
+     transcribed. Anything "not recognized" is likely garbled: look up how it is said
+     and add a lexicon entry, then re-run.
+   The same check runs again inside publish.sh (fast, results are cached) and its
+   report is saved to /tmp/<date>.pron.txt.
+2. Run `python3 pipeline/pron_audit.py /home/claude/work/script.txt`. It lists only
    words not seen before, each with the phonemes (IPA) the voice will actually say.
-2. Read every IPA line. For any word that would come out wrong (wrong stress,
+3. Read every IPA line. For any word that would come out wrong (wrong stress,
    wrong vowels, a brand or person's name said incorrectly, a ticker said as a
    word), add an entry to `pipeline/lexicon.json` mapping the written form to a
    respelling the voice says correctly (e.g. "Comptroller": "Controller",
    "Aviva": "A veeva"). Look up how a company or person says their own name when unsure.
-3. Re-run the audit to confirm the respellings phonemize correctly, then run it
+4. Re-run the audit to confirm the respellings phonemize correctly, then run it
    with `--mark-reviewed` so those words are skipped in future episodes.
-4. All-caps acronyms are spelled out letter by letter automatically (USDC ->
+5. All-caps acronyms are spelled out letter by letter automatically (USDC ->
    "U S D C"). For an acronym spoken as a word (ISDA, AFME, SOFR), add a lexicon entry.
-Commit lexicon.json and reviewed_words.txt changes with the episode.
+Commit lexicon.json, reviewed_words.txt and listen_passed.txt changes with the episode
+(publish.sh does this).
+
+Joe's stated pronunciation preferences live in lexicon.json; never change those entries
+to match the dictionary (e.g. Kraken is "KRAH-ken", via is "VEE-uh", DAO is "dow").
 
 Lexicon format: a value is either a respelling ("Izdah") or exact phonemes written
-between slashes in espeak IPA ("/ɪkstʃˈeɪndʒ/"). Use phonemes when no respelling
+between slashes in espeak IPA ("/ɪkstʃˈeɪndʒ/") or in misaki symbols, which the
+dictionary check writes ("/bˈɪtkˌYn/"). Use phonemes when no respelling
 sounds right; check them with the audit, which prints what the voice will say.

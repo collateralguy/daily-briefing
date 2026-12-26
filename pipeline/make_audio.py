@@ -26,7 +26,7 @@ IPA_TOKEN = re.compile(r"⟦([^|⟧]+)\|([^⟧]+)⟧")
 # Without this, "ch"/"j" are fed as two symbols (t+ʃ, d+ʒ) and diphthongs as pairs.
 ESPEAK_TO_MISAKI = [("ɜːɹ", "ɜɹ"), ("ɜː", "ɜɹ"),   # "er" vowel: espeak leaves the r implied
                     ("tʃ", "ʧ"), ("dʒ", "ʤ"), ("eɪ", "A"), ("aɪ", "I"), ("aʊ", "W"),
-                    ("oʊ", "O"), ("ɔɪ", "Y"), ("ɚ", "əɹ"), ("ɐ", "ə"), ("ʔ", "t"),
+                    ("oʊ", "O"), ("ɔɪ", "Y"), ("ɚɹ", "əɹ"), ("ɚ", "əɹ"), ("ɐ", "ə"), ("ʔ", "t"),
                     ("ɾ", "T"), ("ː", "")]
 
 
@@ -36,10 +36,45 @@ def to_misaki(ph):
     return ph
 
 
+PLACEHOLDER = "zebra"
+PLACEHOLDER_PH = re.compile(r"z[ˈˌ]?iːbɹə")
+
+
+def _token_ipa(text, mm):
+    ipa, end = mm.group(2), mm.end()
+    if text[end:end + 2] == "'s":                 # possessive: exchange's -> ...z, US's -> ...ɪz
+        ipa = ipa + ("ᵻz" if re.search(r"(s|z|ʃ|ʒ|tʃ|dʒ)$", ipa) else "z")
+        end += 2
+    return ipa, end
+
+
 def phonemes_for(tokenizer, text):
-    """Phonemize text, splicing in exact phonemes for ⟦word|ipa⟧ tokens."""
+    """Phonemize text, splicing in exact phonemes for ⟦word|ipa⟧ tokens.
+
+    The whole chunk is phonemized at once with a placeholder word where each
+    token goes, so the words around a fixed word keep their normal sentence
+    stress; the placeholder's phonemes are then replaced by the token's.
+    Falls back to phonemizing the pieces between tokens separately."""
+    toks = list(IPA_TOKEN.finditer(text))
+    if not toks:
+        return to_misaki(tokenizer.phonemize(text, "en-us"))
+    if not re.search(rf"(?i)\b{PLACEHOLDER}", text):
+        parts, ipas, pos = [], [], 0
+        for mm in toks:
+            ipa, end = _token_ipa(text, mm)
+            parts.append(text[pos:mm.start()] + PLACEHOLDER)
+            ipas.append(ipa)
+            pos = end
+        parts.append(text[pos:])
+        ph = tokenizer.phonemize("".join(parts), "en-us")
+        pieces = PLACEHOLDER_PH.split(ph)
+        if len(pieces) == len(ipas) + 1:
+            out = pieces[0]
+            for ipa, rest in zip(ipas, pieces[1:]):
+                out += ipa + rest
+            return to_misaki(out)
     out, pos = [], 0
-    for mm in IPA_TOKEN.finditer(text):
+    for mm in toks:
         before = text[pos:mm.start()]
         if before.strip():
             ph = tokenizer.phonemize(before, "en-us")
@@ -48,10 +83,7 @@ def phonemes_for(tokenizer, text):
             if re.search(r"(?i)(?:^|\s)a\s*$", before):
                 ph = re.sub(r"[ˈˌ]?eɪ\s*$", "ɐ", ph.rstrip())
             out.append(ph)
-        ipa, pos = mm.group(2), mm.end()
-        if text[pos:pos + 2] == "'s":                 # possessive: exchange's -> ...z, US's -> ...ɪz
-            ipa = ipa + ("ᵻz" if re.search(r"(s|z|ʃ|ʒ|tʃ|dʒ)$", ipa) else "z")
-            pos += 2
+        ipa, pos = _token_ipa(text, mm)
         out.append(ipa)
     rest = text[pos:]
     if rest.strip():
@@ -150,7 +182,7 @@ def spell_acronyms(text):
             return spell(core[:-1]) + (" " if len(core) > 1 else "") + spell(core[-1]) + "'s"
         return spell(core) + tail
     # 2–7 capitals, optional plural "s" or possessive "'s"; skips mixed case like DeFi, IonQ
-    return re.sub(r"(?<![\w'])([A-Z]{2,7})('s|s)?(?![\w'])", rep, text)
+    return re.sub(r"(?<![\w'⟦|])([A-Z]{2,7})('s|s)?(?![\w'|⟧])", rep, text)
 
 
 STARTERS = "(?:" + "|".join("The This That These Those It Its In On At For But And Also So Yet A An We They He She I Meanwhile Separately Next Turning Finally Still However Elsewhere Overall".split()) + ")"
