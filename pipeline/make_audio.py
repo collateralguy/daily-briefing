@@ -42,10 +42,16 @@ def phonemes_for(tokenizer, text):
     for mm in IPA_TOKEN.finditer(text):
         before = text[pos:mm.start()]
         if before.strip():
-            out.append(tokenizer.phonemize(before, "en-us"))
+            ph = tokenizer.phonemize(before, "en-us")
+            # a segment ending in the article "a" is phonemized as the letter name
+            # ("on a" -> "on EIGH"); before a spliced word it is always the article
+            if re.search(r"(?i)(?:^|\s)a\s*$", before):
+                ph = re.sub(r"[ˈˌ]?eɪ\s*$", "ɐ", ph.rstrip())
+            out.append(ph)
         ipa, pos = mm.group(2), mm.end()
-        if text[pos:pos + 2] == "'s":                 # possessive: exchange's -> ...z
-            ipa, pos = ipa + "z", pos + 2
+        if text[pos:pos + 2] == "'s":                 # possessive: exchange's -> ...z, US's -> ...ɪz
+            ipa = ipa + ("ᵻz" if re.search(r"(s|z|ʃ|ʒ|tʃ|dʒ)$", ipa) else "z")
+            pos += 2
         out.append(ipa)
     rest = text[pos:]
     if rest.strip():
@@ -105,6 +111,30 @@ def context_rules(text):
             return m_.group(0)
         return "⟦" + m_.group(0) + "|ɐtɹˈɪbjuːt" + ("s" if m_.group(1) else "") + "⟧"
     text = re.sub(r"(?<![\w⟦|])[Aa]ttribute(s)?(?![\w|⟧])", _attr, text)
+    # "close": the verb (markets close, close out, close positions) and the noun
+    # (the close of trading) are klOz; only the adjective (close to, close ties,
+    # stay close) is klOs. espeak guesses klOs after a plain subject, so mark
+    # every "close" as klOz unless an adjective cue is present.
+    adj_after = (r"to|ties|tie|relationship|relationships|watch|attention|cooperation|coordination|"
+                 r"eye|call|second|race|look|contact|links|partner|partners|ally|allies|friend|friends|"
+                 r"scrutiny|range|proximity|collaboration|alignment|monitoring|oversight|competition|"
+                 r"competitor|competitors|match|vote|behind|enough|together|by|quarters|cousin|associate|associates|"
+                 r"parallel|parallels|analogue|substitute|substitutes|correlation|second-place")
+    adj_before = (r"very|so|too|as|how|more|most|fairly|quite|pretty|relatively|uncomfortably|"
+                  r"stay|stays|stayed|staying|remain|remains|remained|keep|keeps|kept|keeping|"
+                  r"come|comes|came|coming|get|gets|got|getting|draw|draws|drew|drawing|"
+                  r"stick|sticks|stuck|hold|holds|held|is|are|was|were|be|been|being|seems|seemed|"
+                  r"a|an|its|their|his|her|our")
+    modal_to = r"(?:to|will|would|could|can|may|might|should|must|shall|did|does|do|didn't|won't)"
+    def _close(m_):
+        before = text[max(0, m_.start()-30):m_.start()]
+        after = text[m_.end():m_.end()+30]
+        if re.search(rf"(?i)\b{modal_to}\s+$", before):
+            return "⟦" + m_.group(0) + "|klˈoʊz⟧"
+        if re.match(rf"(?i)^\s+(?:{adj_after})\b", after) or re.search(rf"(?i)\b(?:{adj_before})\s+$", before):
+            return m_.group(0)
+        return "⟦" + m_.group(0) + "|klˈoʊz⟧"
+    text = re.sub(r"(?<![\w⟦|])[Cc]lose(?![\w|⟧'])", _close, text)
     # rehypothecate / -ated / -ating / -ation
     text = re.sub(r"(?i)\bre-?hypothec(ate|ated|ating|ation|ations)\b",
                   lambda m: "ree hy pothik" + m.group(1), text)
